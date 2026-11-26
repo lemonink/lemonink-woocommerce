@@ -27,6 +27,12 @@ host (or the dev environment), never bundled.
 - **Release**: `SVN_USERNAME=… SVN_PASSWORD=… bin/release major|minor|patch|<X.Y.Z>` — sets
   the version via `bin/bump-version`, builds, then commits/tags to the WordPress.org SVN
   repo. Credentials come from the environment (an untracked `.env`), never the script.
+  Any code change needs a new version: installs only update when the version changes,
+  and published tags are never rewritten.
+- **Readme-only release** (e.g. a "Tested up to" bump with no code changes):
+  `bin/tested-up-to <wp-version>`, then `bin/release-readme`. It copies `src/readme.txt`
+  into SVN `trunk/` and `tags/<Stable tag>/` without bumping the version. WordPress.org
+  reads the readme from the stable tag.
 
 ## Development & testing
 
@@ -45,7 +51,15 @@ Secrets live in an untracked `.env` (see `.env.example`): a LemonInk **test-mode
 - **Compatibility matrix** (workflow 1): `bin/compat` boots each `(WP, WC)` pair in the
   matrix at the top of the script, runs `tests/support/wp/smoke.php` (real hooks + real
   LemonInk API), **fails a cell on any plugin PHP error in the debug log**, and prints a
-  pass/fail table. Edit the `WP_VERSIONS`/`WC_VERSIONS` arrays to change coverage.
+  pass/fail table. Edit the `DEFAULT_*_VERSIONS` arrays to change coverage, or override
+  any axis per run, e.g. `PHP_VERSIONS="8.6 default" WP_VERSIONS="7.2-RC3 latest" bin/compat`
+  (WP pre-releases by their wordpress.org name, PHP needs a `wordpress:phpX.Y` image).
+  It also fails a cell on PHP deprecations raised by the plugin's own code, and on a pinned
+  WooCommerce version that didn't install.
+- **wp-env gotchas**: `wp-env run` consumes flags like `--version` itself, so pass wp-cli
+  flags after `--` (`npx wp-env run cli -- wp plugin install woocommerce --version=…`).
+  wp-env's own zip extraction dies silently on recent Node (only MySQL starts), which is
+  why `bin/compat` unzips pinned cores into `tmp/wp-core/` and mounts them as directories.
 - **Full e2e** (workflow 1, current version): `bin/dev` then `bin/e2e` runs the Playwright
   suite in `tests/e2e/` — settings UI, product config, and the purchase → transaction →
   redirected download flow. `tests/support/wp/*.php` are wp-cli helpers (mapped into the
@@ -61,7 +75,7 @@ unit coverage becomes worth the WP test-scaffolding overhead.
 (settings screen); on `woocommerce_init` (`load_classes`) it loads `vendor/autoload.php`
 and instantiates the four collaborator classes in `src/includes/`, passing each the
 shared `WC_LemonInk_Integration` instance as `$settings`. Each class wires its own
-WooCommerce action/filter hooks in its constructor, and most short-circuit (`return false`)
+WooCommerce action/filter hooks in its constructor, and some return early (registering no hooks)
 when the store isn't connected to LemonInk.
 
 - **`WC_LemonInk_Integration`** — a `WC_Integration` (Settings → Integration → LemonInk).

@@ -33,7 +33,9 @@ test.describe( 'Product watermark configuration', () => {
 		await watermark.check();
 		await page.getByLabel( 'Master file ID' ).fill( MASTER_ID );
 
-		await page.getByRole( 'button', { name: 'Update', exact: true } ).click();
+		// The product is created as a draft, so the save button reads "Publish"
+		// (it would be "Update" for an already-published product).
+		await page.getByRole( 'button', { name: /^(Publish|Update)$/ } ).click();
 		await page.waitForLoadState( 'networkidle' );
 
 		await expect(

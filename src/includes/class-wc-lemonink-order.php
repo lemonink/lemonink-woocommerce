@@ -18,8 +18,6 @@ if ( ! class_exists( 'WC_LemonInk_Order' ) ) :
 			add_action( 'woocommerce_grant_product_download_access', array( $this, 'create_transaction' ), 10, 1 );
 
 			add_action( 'woocommerce_checkout_update_order_meta', array( $this, 'update_order_meta' ), 10, 2 );
-
-			return true;
 		}
 
 		public function create_transaction( $download_data ) {

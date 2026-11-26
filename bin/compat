@@ -4,18 +4,31 @@ cd "$(dirname "$0")/.."
 
 # Automated WordPress/WooCommerce compatibility matrix.
 #
-# For each (WP, WC) pair: boot that exact stack with the plugin mounted, set the
-# API key, run the in-WordPress smoke checks (tests/support/wp/smoke.php) which
-# exercise the real hooks + LemonInk API, and fail the cell if the smoke checks
-# fail OR the debug log contains a PHP error referencing the plugin.
+# For each (PHP, WP, WC) combination: boot that exact stack with the plugin
+# mounted, set the API key, run the in-WordPress smoke checks
+# (tests/support/wp/smoke.php) which exercise the real hooks + LemonInk API, and
+# fail the cell if the smoke checks fail, the debug log contains a PHP error
+# referencing the plugin, or the plugin's own code raises a PHP deprecation.
 #
-# Edit the matrix below to suit. "latest" means the newest available version.
+# Edit the matrix below to suit, or override any axis from the environment with
+# a space-separated list, e.g.
+#   PHP_VERSIONS="8.6" WP_VERSIONS="7.2-RC3 latest" WC_VERSIONS="latest" bin/compat
+# "latest" means the newest available version. WP entries other than "latest"
+# are wordpress.org release names (including betas/RCs, e.g. "7.2-RC3"). PHP
+# "default" means wp-env's default PHP; others must have a wordpress:phpX.Y
+# Docker image.
 
 # Note: WooCommerce declares a minimum WordPress version (currently 6.9) and
 # wp-cli refuses to install it on anything older — even when pinning an old WC
 # version — so WP entries must be >= WooCommerce's current floor.
-WP_VERSIONS=("latest" "6.9")
-WC_VERSIONS=("latest" "9.0.0")
+DEFAULT_PHP_VERSIONS=("default")
+DEFAULT_WP_VERSIONS=("latest" "6.9")
+DEFAULT_WC_VERSIONS=("latest" "9.0.0")
+
+# Environment overrides (space-separated) take precedence over the defaults.
+read -r -a PHP_VERSIONS <<< "${PHP_VERSIONS:-${DEFAULT_PHP_VERSIONS[*]}}"
+read -r -a WP_VERSIONS <<< "${WP_VERSIONS:-${DEFAULT_WP_VERSIONS[*]}}"
+read -r -a WC_VERSIONS <<< "${WC_VERSIONS:-${DEFAULT_WC_VERSIONS[*]}}"
 
 # ---------------------------------------------------------------------------
 
@@ -33,28 +46,58 @@ wp() { npx wp-env run cli wp "$@" 2>&1 | clean; }
 
 results=()
 
-for WP in "${WP_VERSIONS[@]}"; do
+# Flatten PHP x WP into one list of boots (each needs its own wp-env start).
+stacks=()
+for PHP in "${PHP_VERSIONS[@]}"; do
+	for WP in "${WP_VERSIONS[@]}"; do stacks+=("$PHP $WP"); done
+done
+
+for stack in "${stacks[@]}"; do
+	read -r PHP WP <<< "$stack"
 	echo "============================================================"
-	echo " Booting WordPress: $WP"
+	echo " Booting WordPress: $WP  (PHP: $PHP)"
 	echo "============================================================"
+
+	# Pinned cores are downloaded and unzipped here, then given to wp-env as a
+	# local directory: wp-env's own zip extraction (extract-zip 1.x) dies
+	# silently on recent Node, leaving only MySQL running.
+	core='null'
+	if [ "$WP" != "latest" ]; then
+		core_dir="tmp/wp-core/$WP"
+		if [ ! -f "$core_dir/wordpress/wp-includes/version.php" ]; then
+			rm -rf "$core_dir" && mkdir -p "$core_dir"
+			if ! curl -fsSL "https://wordpress.org/wordpress-$WP.zip" -o "$core_dir.zip" \
+				|| ! unzip -q "$core_dir.zip" -d "$core_dir"; then
+				echo "  !! could not download/unzip WordPress $WP"
+				rm -rf "$core_dir" "$core_dir.zip"
+				for WC in "${WC_VERSIONS[@]}"; do results+=("PHP $PHP | WP $WP | WC $WC | ENV-FAIL"); done
+				continue
+			fi
+			rm -f "$core_dir.zip"
+		fi
+		core="\"./$core_dir/wordpress\""
+	fi
+	php='null'
+	[ "$PHP" != "default" ] && php="\"$PHP\""
+	printf '{ "core": %s, "phpVersion": %s }\n' "$core" "$php" > "$OVERRIDE"
 
 	wp_label="$WP"
-	if [ "$WP" = "latest" ]; then
-		echo '{}' > "$OVERRIDE"
-	else
-		printf '{ "core": "https://wordpress.org/wordpress-%s.zip" }\n' "$WP" > "$OVERRIDE"
-	fi
-
 	if ! npx wp-env start --update >/dev/null 2>&1; then
-		echo "  !! wp-env failed to start WordPress $WP"
-		for WC in "${WC_VERSIONS[@]}"; do results+=("WP $wp_label | WC $WC | ENV-FAIL"); done
+		echo "  !! wp-env failed to start WordPress $WP on PHP $PHP"
+		for WC in "${WC_VERSIONS[@]}"; do results+=("PHP $PHP | WP $wp_label | WC $WC | ENV-FAIL"); done
 		continue
 	fi
 
-	# Show what "latest" (or a zip ref) actually resolved to.
+	# Show what "latest" (or a zip ref) and the PHP version actually resolved to.
 	wp_resolved=$(npx wp-env run cli wp core version 2>/dev/null | clean | tr -d '[:space:]')
+	php_resolved=$(npx wp-env run cli php -r 'echo PHP_VERSION, PHP_EOL;' 2>/dev/null | clean | tr -d '[:space:]')
 	[ "$WP" = "latest" ] && wp_label="latest ($wp_resolved)"
-	echo "  WordPress resolved to $wp_resolved"
+	php_label="$PHP ($php_resolved)"
+	echo "  WordPress resolved to $wp_resolved, PHP to $php_resolved"
+
+	# wp-env keeps the database across core switches; upgrade its schema so the
+	# admin isn't stuck on "Database Update Required" (breaks a later bin/e2e).
+	wp core update-db >/dev/null 2>&1 || true
 
 	for WC in "${WC_VERSIONS[@]}"; do
 		echo "------------------------------------------------------------"
@@ -66,7 +109,7 @@ for WP in "${WP_VERSIONS[@]}"; do
 		if [ "$WC" = "latest" ]; then
 			wc_install=$(npx wp-env run cli wp plugin install woocommerce --force --activate 2>&1)
 		else
-			wc_install=$(npx wp-env run cli wp plugin install woocommerce --version="$WC" --force --activate 2>&1)
+			wc_install=$(npx wp-env run cli -- wp plugin install woocommerce --version="$WC" --force --activate 2>&1)
 		fi
 		wp plugin activate lemonink >/dev/null 2>&1 || true
 
@@ -78,7 +121,7 @@ for WP in "${WP_VERSIONS[@]}"; do
 		if [ "$wc_loaded" != "yes" ]; then
 			echo "  !! WooCommerce is not loaded on WordPress $WP — smoke skipped:"
 			echo "$wc_install" | clean | grep -iE "Warning|Error" | sed 's/^/     /'
-			results+=("WP $wp_label | WC $WC | WC-NOT-LOADED")
+			results+=("PHP $php_label | WP $wp_label | WC $WC | WC-NOT-LOADED")
 			continue
 		fi
 
@@ -87,6 +130,11 @@ for WP in "${WP_VERSIONS[@]}"; do
 		wc_label="$WC"
 		[ "$WC" = "latest" ] && wc_label="latest ($wc_resolved)"
 		echo "  WooCommerce resolved to $wc_resolved"
+		if [ "$WC" != "latest" ] && [ "$wc_resolved" != "$WC" ]; then
+			echo "  !! asked for WooCommerce $WC but $wc_resolved is installed — cell skipped"
+			results+=("PHP $php_label | WP $wp_label | WC $WC (got $wc_resolved) | WC-VERSION-MISMATCH")
+			continue
+		fi
 
 		# Reset the log and store the API key for this run.
 		npx wp-env run cli sh -c ": > $DEBUG_LOG" >/dev/null 2>&1 || true
@@ -112,7 +160,23 @@ for WP in "${WP_VERSIONS[@]}"; do
 			[ "$smoke_status" = "PASS" ] && smoke_status="LOG-ERRORS"
 		fi
 
-		results+=("WP $wp_label | WC $wc_label | $smoke_status")
+		# PHP deprecations are tomorrow's fatals: fail on any raised by the
+		# plugin's own code. Ones from bundled vendor/ code are listed only.
+		deprecations=$( { echo "$smoke_out"; npx wp-env run cli sh -c "cat $DEBUG_LOG 2>/dev/null" 2>/dev/null; } \
+			| grep -i 'Deprecated' | grep -i 'plugins/lemonink/' | sed -E 's/^\[[^]]*\] //; s/^PHP //' | sort -u)
+		own_deprecations=$(echo "$deprecations" | grep -v '/vendor/' || true)
+		vendor_deprecations=$(echo "$deprecations" | grep '/vendor/' || true)
+		if [ -n "$own_deprecations" ]; then
+			echo "  !! deprecations in plugin code:"
+			echo "$own_deprecations" | sed 's/^/     /'
+			[ "$smoke_status" = "PASS" ] && smoke_status="DEPRECATIONS"
+		fi
+		if [ -n "$vendor_deprecations" ]; then
+			echo "  note: deprecations in bundled vendor code (not failing the cell):"
+			echo "$vendor_deprecations" | sed 's/^/     /'
+		fi
+
+		results+=("PHP $php_label | WP $wp_label | WC $wc_label | $smoke_status")
 	done
 done
 

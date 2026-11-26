@@ -58,12 +58,15 @@ if ( ! class_exists( 'WC_LemonInk_Integration' ) ) :
 
 			$post_data = $this->get_post_data();
 			$fields = $this->get_form_fields();
-			$unlink = $this->get_field_value( 'unlink', $fields['unlink'], $post_data );
-
-			if ( $unlink == 'yes' ) {
-				$this->settings['api_key'] = '';
-				$this->settings['unlink'] = 'no';
-			} else {
+			// The form shows either "unlink" (connected) or "api_key" (not
+			// connected), never both; only act on the field that was rendered.
+			// Saving a connected store without ticking "unlink" keeps the key.
+			if ( isset( $fields['unlink'] ) ) {
+				if ( 'yes' === $this->get_field_value( 'unlink', $fields['unlink'], $post_data ) ) {
+					$this->settings['api_key'] = '';
+					$this->settings['unlink'] = 'no';
+				}
+			} elseif ( isset( $fields['api_key'] ) ) {
 				$this->settings['api_key'] = $this->get_field_value( 'api_key', $fields['api_key'], $post_data );
 			}
 

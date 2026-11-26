@@ -1,0 +1,56 @@
+#!/bin/bash
+set -e
+cd "$(dirname "$0")/.."
+
+# Publish a readme-only change (e.g. a "Tested up to" bump) to WordPress.org
+# WITHOUT releasing a new plugin version.
+# Usage: SVN_USERNAME=... SVN_PASSWORD=... bin/release-readme
+#
+# WordPress.org reads the readme from the tag named by "Stable tag", so this
+# copies src/readme.txt over readme.txt in both trunk/ and tags/<stable>/ and
+# commits just those two files. No code changes, no new tag, no update notice
+# for existing installs. Use bin/release for anything that touches plugin code.
+
+[ -f .env ] && set -a && . ./.env && set +a
+: "${SVN_USERNAME:?Set SVN_USERNAME in your environment or .env}"
+: "${SVN_PASSWORD:?Set SVN_PASSWORD in your environment or .env}"
+
+STABLE=$(grep -oE '^Stable tag:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+' src/readme.txt | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+VERSION=$(grep -oE 'Version:[[:space:]]*[0-9]+\.[0-9]+\.[0-9]+' src/lemonink.php | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+if [ "$STABLE" != "$VERSION" ]; then
+	echo "Error: readme Stable tag ($STABLE) != plugin Version ($VERSION)." >&2
+	echo "A version change is a code release; use bin/release instead." >&2
+	exit 1
+fi
+
+SVN_URL="https://plugins.svn.wordpress.org/lemonink"
+SVN_AUTH=(--username="$SVN_USERNAME" --password="$SVN_PASSWORD" --non-interactive)
+
+if ! svn ls "$SVN_URL/tags/$STABLE/readme.txt" "${SVN_AUTH[@]}" >/dev/null 2>&1; then
+	echo "Error: tags/$STABLE does not exist on WordPress.org SVN; release it with bin/release first." >&2
+	exit 1
+fi
+
+# Fetch only the two readme files: an empty checkout, then just the paths needed.
+rm -rf svn
+svn checkout --depth=empty "$SVN_URL" svn "${SVN_AUTH[@]}"
+svn update --set-depth=empty svn/trunk svn/tags "${SVN_AUTH[@]}"
+svn update --set-depth=empty "svn/tags/$STABLE" "${SVN_AUTH[@]}"
+svn update svn/trunk/readme.txt "svn/tags/$STABLE/readme.txt" "${SVN_AUTH[@]}"
+
+cp src/readme.txt svn/trunk/readme.txt
+cp src/readme.txt "svn/tags/$STABLE/readme.txt"
+
+cd svn
+if [ -z "$(svn status trunk/readme.txt "tags/$STABLE/readme.txt")" ]; then
+	echo "Readme on WordPress.org already matches src/readme.txt; nothing to do."
+	exit 0
+fi
+
+svn diff "tags/$STABLE/readme.txt"
+echo
+read -r -p "Commit this readme to trunk and tags/$STABLE? [y/N] " answer
+[ "$answer" = "y" ] || [ "$answer" = "Y" ] || { echo "Aborted."; exit 1; }
+
+svn commit trunk/readme.txt "tags/$STABLE/readme.txt" \
+	-m "Update readme for $STABLE (no code changes)" "${SVN_AUTH[@]}"

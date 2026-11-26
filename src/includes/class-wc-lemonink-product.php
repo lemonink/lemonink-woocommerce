@@ -16,7 +16,7 @@ if ( ! class_exists( 'WC_LemonInk_Product' ) ) :
 			$this->settings = $settings;
 
 			if ( ! $this->settings->connected ) {
-				return false;
+				return;
 			}
 
 			add_action( 'woocommerce_product_options_downloads', array( $this, 'add_input_fields' ), 10, 0 );
@@ -34,8 +34,6 @@ if ( ! class_exists( 'WC_LemonInk_Product' ) ) :
 
 			add_filter( 'woocommerce_downloadable_file_exists', array( $this, 'validate_master_file_is_present' ), 10, 2);
 			add_filter( 'woocommerce_product_get_downloads', array( $this, 'fix_download_enabled' ), 10, 2 );
-
-			return true;
 		}
 
 		/**

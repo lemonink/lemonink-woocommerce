@@ -16,7 +16,7 @@ npx wp-env start "$@"
 # activate it alongside lemonink, which is mounted via "mappings".
 WC_VERSION="${WC_VERSION:-}"
 if [ -n "$WC_VERSION" ]; then
-	npx wp-env run cli wp plugin install woocommerce --version="$WC_VERSION" --force --activate >/dev/null
+	npx wp-env run cli -- wp plugin install woocommerce --version="$WC_VERSION" --force --activate >/dev/null
 else
 	npx wp-env run cli wp plugin install woocommerce --activate >/dev/null
 fi

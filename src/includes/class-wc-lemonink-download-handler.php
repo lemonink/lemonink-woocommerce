@@ -26,8 +26,6 @@ if ( ! class_exists( 'WC_LemonInk_Download_Handler' ) ) :
 			add_action( 'woocommerce_download_product', array( $this, 'download_product' ), 10, 6);
 
 			add_filter( 'woocommerce_file_download_method', array( $this, 'download_method' ), 10, 2);
-
-			return true;
 		}
 
 		public function download_product( $user_email, $order_key, $product_id, $user_id, $download_id, $order_id ) {
