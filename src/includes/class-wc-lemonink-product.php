@@ -34,11 +34,14 @@ if ( ! class_exists( 'WC_LemonInk_Product' ) ) :
 
 			add_filter( 'woocommerce_downloadable_file_exists', array( $this, 'validate_master_file_is_present' ), 10, 2);
 			add_filter( 'woocommerce_product_get_downloads', array( $this, 'fix_download_enabled' ), 10, 2 );
+			// Variations use their own hook prefix (WC_Product_Variation::get_hook_prefix()).
+			add_filter( 'woocommerce_product_variation_get_downloads', array( $this, 'fix_download_enabled' ), 10, 2 );
 		}
 
 		/**
 		 * WooCommerce's approved directories mechanism doesn't play nice with our download file names
-		 * and automatically disables them. This function reenables downloads for LemonInk-managed files.
+		 * and automatically disables them. This function reenables downloads for LemonInk-managed files,
+		 * on simple products and variations alike.
 		 */
 		public function fix_download_enabled($value, $product) {
 			foreach ( $value as $download) {

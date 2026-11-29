@@ -3,7 +3,7 @@ Contributors: lemonink
 Tags: lemonink, ecommerce, e-commerce, downloadable, downloads, ebooks, drm, watermark, watermarking, epub, mobi, pdf, Kindle, woocommerce
 Requires at least: 4.4
 Tested up to: 7.2
-Stable tag: 0.9.1
+Stable tag: 0.9.2
 License: MIT
 
 Watermark EPUB, MOBI and PDF files in your WooCommerce store using the LemonInk service.
@@ -36,3 +36,8 @@ Any subsequent purchases of this product will be served watermarked versions of 
 Enjoy!
 
 For more information go to [LemonInk](https://www.lemonink.co) or drop us a line at <hello@lemonink.co>.
+
+== Changelog ==
+
+= 0.9.2 =
+* Fix: downloads for variable products when WooCommerce's Approved Download Directories is enforced. LemonInk files on a variation were disabled, so buyers got "Invalid download link" and the file was missing from My Account → Downloads.

@@ -82,6 +82,49 @@ if ( 'redirect' !== $handler->download_method( 'force', $product_id ) ) {
 }
 $ok( 'download method forced to redirect' );
 
+// 5b. With Approved Download Directories enforced, LemonInk downloads stay
+//     enabled on simple products and on variations (lemonink/lemonink#249). A
+//     disabled download is "Invalid download link" and hidden from My Account.
+$adr_option   = 'wc_downloads_approved_directories_mode';
+$adr_previous = get_option( $adr_option, null );
+update_option( $adr_option, 'enabled' );
+
+$parent = new WC_Product_Variable();
+$parent->set_name( 'LemonInk smoke test (variable)' );
+$parent_id = $parent->save();
+$variation = new WC_Product_Variation();
+$variation->set_parent_id( $parent_id );
+$variation->set_virtual( true );
+$variation->set_downloadable( true );
+$variation->set_regular_price( '10' );
+$variation_id = $variation->save();
+update_post_meta( $variation_id, '_li_lemoninkable', 'yes' );
+update_post_meta( $variation_id, '_li_master_id', $master_id );
+$product_helper->generate_product_files( $variation_id );
+
+$adr_failure = null;
+foreach ( array( 'simple product' => $product_id, 'variation' => $variation_id ) as $label => $id ) {
+	$downloads = wc_get_product( $id )->get_downloads();
+	if ( count( $downloads ) < 1 ) {
+		$adr_failure = "$label has no downloads";
+		break;
+	}
+	foreach ( $downloads as $download_id => $download ) {
+		if ( ! $download->get_enabled() ) {
+			$adr_failure = "$label download '$download_id' is disabled under enforced Approved Download Directories";
+			break 2;
+		}
+	}
+}
+
+wc_get_product( $parent_id )->delete( true );
+null === $adr_previous ? delete_option( $adr_option ) : update_option( $adr_option, $adr_previous );
+if ( $adr_failure ) {
+	wp_delete_post( $product_id, true );
+	$fail( $adr_failure );
+}
+$ok( 'downloads stay enabled under Approved Download Directories (simple + variation)' );
+
 wp_delete_post( $product_id, true );
 
 // 6. Readium LCP sales are grouped under one passphrase per buyer: per customer
